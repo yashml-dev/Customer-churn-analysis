@@ -1,10 +1,9 @@
 import streamlit as st
 import pandas as pd
-import predict
 import plotly.express as px
 from report_generator import generate_pdf
 
-from predict import predict_customer
+from predict import get_model, predict_customer
 
 
 
@@ -19,6 +18,11 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="collapsed"
 )
+try:
+    get_model()
+except Exception as exc:
+    st.error(f"The churn prediction model could not be initialized: {exc}")
+    st.stop()
 st.markdown("""
 <style>
 
@@ -292,7 +296,7 @@ if predict:
     customer_data = pd.DataFrame({
 
         "gender": [gender],
-        "SeniorCitizen": [senior],          # Yes / No
+        "SeniorCitizen": [senior.lower()],  # Training data uses lowercase yes/no
         "Partner": [partner],
         "Dependents": [dependents],
 
@@ -319,10 +323,15 @@ if predict:
     })
     
 
-    prediction, probability = predict_customer(customer_data)
+    try:
+        prediction, probability = predict_customer(customer_data)
+    except (TypeError, ValueError, RuntimeError, FileNotFoundError) as exc:
+        st.error(f"Could not generate a prediction: {exc}")
+        st.stop()
 
-    churn_probability = probability[1] * 100
-    stay_probability = probability[0] * 100
+    class_probabilities = dict(zip(get_model().classes_, probability)) if probability is not None else {}
+    churn_probability = float(class_probabilities.get(1, 0.0)) * 100 if probability is not None else None
+    stay_probability = float(class_probabilities.get(0, 0.0)) * 100 if probability is not None else None
     st.divider()
 
     st.subheader("📊 Prediction overview")
@@ -333,26 +342,28 @@ if predict:
 
         st.metric(
             "Prediction",
-            "Likely to Churn" if prediction else "Likely to Stay"
+            "Likely to Churn" if prediction == 1 else "Likely to Stay"
     )
 
     with card2:
 
         st.metric(
             "Stay Probability",
-            f"{stay_probability:.2f}%"
+            f"{stay_probability:.2f}%" if stay_probability is not None else "Not available"
         )
 
     with card3:
 
         st.metric(
             "Churn Probability",
-            f"{churn_probability:.2f}%"
+            f"{churn_probability:.2f}%" if churn_probability is not None else "Not available"
         )
 
     with card4:
 
-        if churn_probability >= 70:
+        if churn_probability is None:
+            risk = "Unavailable"
+        elif churn_probability >= 70:
             risk = "🔴 HIGH"
 
         elif churn_probability >= 40:
@@ -368,10 +379,11 @@ if predict:
 
     st.markdown("### Churn Probability")
 
-    st.progress(churn_probability / 100)
+    if churn_probability is not None:
+        st.progress(churn_probability / 100)
     st.divider()
     st.subheader("🎯 Model Confidence")
-    confidence = abs(churn_probability - 50) * 2
+    confidence = abs(churn_probability - 50) * 2 if churn_probability is not None else 0
 
     if confidence >= 80:
         confidence_level = "🟢 High"
@@ -509,6 +521,8 @@ if predict:
         columns = ["Feature", "Impact"]
     )
 
+    if impact_df.empty:
+        impact_df = pd.DataFrame([{"Feature": "No rule-based factors", "Impact": 0}])
     impact_df = impact_df.sort_values("Impact")
     
 
@@ -565,38 +579,21 @@ if predict:
         else:
             st.success("No major churn risk factors detected.")
         st.divider()
-        st.subheader("💡Recommended Actions")
-        
-        if churn_probability >= 70:
-            recommendations = [
-                "🎁 Offer a loyalty discount",
-                "👨‍💼 Assign a dedicated support executive",
-                "📄 Recommend a long-term contract",
-                "📞 Contact the customer immediately"
+        st.subheader("Recommended Actions")
 
-            ]
+        if churn_probability is None:
+            recommendations = ["Review the customer profile and contact support for a retention assessment."]
+            st.info(recommendations[0])
+        elif churn_probability >= 70:
+            recommendations = ["Offer a loyalty discount", "Assign a dedicated support executive", "Recommend a long-term contract", "Contact the customer immediately"]
             for recommendation in recommendations:
                 st.error(recommendation)
-        
-            
-        
         elif churn_probability >= 40:
-        
-            recommendations = [
-                "📧 Send personalised offers",
-                "🎁 Recommend value-added services",
-                "📊 Monitor customer activity"
-            ]
+            recommendations = ["Send personalised offers", "Recommend value-added services", "Monitor customer activity"]
             for recommendation in recommendations:
                 st.warning(recommendation)
-        
         else:
-        
-            recommendations = [
-                "😊 Customer appears satisfied",
-                "🤝 Continue regular engagement",
-                "⭐ Promote premium plans when appropriate"
-            ]
+            recommendations = ["Customer appears satisfied", "Continue regular engagement", "Promote premium plans when appropriate"]
             for recommendation in recommendations:
                 st.success(recommendation)
 
@@ -614,7 +611,11 @@ if predict:
 
         st.subheader("📈 Business Insight")
 
-        if churn_probability >= 70:
+        if churn_probability is None:
+            business_insight = "Probability based churn insight is unavailable for this model."
+            st.info(business_insight)
+
+        elif churn_probability >= 70:
 
             business_insight = f"""
                 This customer has a **HIGH predicted churn risk ({churn_probability:.2f}%)**.
