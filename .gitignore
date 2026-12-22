@@ -27,3 +27,14 @@ Thumbs.db
 
 # Streamlit cache
 .streamlit/secrets.toml
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+venv/
+
+# Environment variables
+.env
