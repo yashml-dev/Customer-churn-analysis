@@ -1,11 +1,11 @@
 """Load and run the trained customer churn pipeline."""
 
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import joblib
 import pandas as pd
+import streamlit as st
 
 
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "best_model.pkl"
@@ -33,7 +33,7 @@ FEATURE_COLUMNS = (
 NUMERIC_COLUMNS = ("tenure", "MonthlyCharges", "TotalCharges")
 
 
-@lru_cache(maxsize=1)
+@st.cache_resource(show_spinner="Loading the churn prediction model...")
 def get_model() -> Any:
     """Load the artifact once per process, regardless of its working directory."""
     if not MODEL_PATH.is_file():
